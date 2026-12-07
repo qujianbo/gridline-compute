@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gridline-compute
+description: Multi-tenant CPU batch platform with preallocated simulated GPU slots
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

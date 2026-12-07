@@ -1,0 +1,8 @@
+.git
+**/.local
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+**/*.token
+**/*.db*

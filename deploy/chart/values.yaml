@@ -1,0 +1,9 @@
+platformImage: gridline-platform:dev
+workloadImage: gridline-workload:dev
+imagePullPolicy: IfNotPresent
+simulatedGpuSlots: 2
+existingSecret: gridline-credentials
+storageSize: 1Gi
+storageClass: ""
+# Optionally restrict workload placement, e.g. for the A5 Pending test.
+workloadNodeSelector: ""

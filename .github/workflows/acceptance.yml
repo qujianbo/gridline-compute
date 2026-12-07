@@ -1,0 +1,44 @@
+name: Kubernetes acceptance
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "web/**", "workload/**", "deploy/**", "Dockerfile", ".dockerignore", ".github/workflows/acceptance.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build platform and CPU workload
+        run: |
+          docker build -t gridline-platform:dev .
+          docker build -t gridline-workload:dev workload
+      - name: Create disposable Kubernetes cluster
+        run: |
+          kind create cluster --name gridline --wait 120s
+          kind load docker-image --name gridline gridline-platform:dev gridline-workload:dev
+          kubectl create namespace gridline-test
+          kubectl label namespace gridline-test gridline.io/acceptance=true
+          kubectl create namespace gridline-alpha
+          kubectl create namespace gridline-beta
+          umask 077
+          openssl rand -hex 32 | tr -d '\n' > "$RUNNER_TEMP/gridline-admin"
+          openssl rand -hex 32 | tr -d '\n' > "$RUNNER_TEMP/gridline-member"
+          kubectl -n gridline-test create secret generic gridline-credentials \
+            --from-file=admin="$RUNNER_TEMP/gridline-admin" --from-file=member="$RUNNER_TEMP/gridline-member"
+          helm upgrade --install gridline deploy/chart -n gridline-test --wait --timeout 3m
+      - name: Verify A1 through A11
+        run: |
+          set -o pipefail
+          python3 deploy/acceptance/cluster.py --context kind-gridline \
+            --admin-token-file "$RUNNER_TEMP/gridline-admin" | tee "$RUNNER_TEMP/evidence.jsonl"
+      - name: Save acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridline-acceptance
+          path: ${{ runner.temp }}/evidence.jsonl
