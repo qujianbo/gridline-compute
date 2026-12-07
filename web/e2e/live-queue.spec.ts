@@ -79,10 +79,32 @@ test("在线队列：排队、增配、失败重试和结果持久化", async ({
     await expect(
       page.getByText("第 2 次 · 已完成", { exact: false }),
     ).toBeVisible();
-    await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/cluster/resources") && r.status() === 200), page.getByRole("button", { name: "刷新", exact: true }).click()]);
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith("/api/cluster/resources") && r.status() === 200,
+      ),
+      page.getByRole("button", { name: "刷新", exact: true }).click(),
+    ]);
     await expect(
       page.locator("tr").filter({ hasText: "算法研发组" }).locator("td").nth(3),
     ).toHaveText("0");
+    await page.getByRole("link", { name: "工作台", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "近七日提交量（UTC）" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "提交任务", exact: true }).click();
+    await page.getByLabel("任务名称").fill("default-cpu");
+    await page.getByLabel("运行等待").fill("0");
+    await page.getByRole("button", { name: "提交在线任务" }).click();
+    await expect(
+      page.getByRole("heading", { name: "执行历史 · default-cpu" }),
+    ).toBeVisible();
+    await expect(page.getByText(/第 1 次 · 已完成 · 1000000/)).toBeVisible();
+    await page.getByLabel("任务租户").selectOption("beta");
+    await expect(page).toHaveURL(/#\/tasks$/);
+    await expect(page.getByText("当前租户尚无任务")).toBeVisible();
+    await page.getByRole("link", { name: "集群资源", exact: true }).click();
+    await expect(page.getByText(/本机 CPU 执行模式/)).toBeVisible();
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();

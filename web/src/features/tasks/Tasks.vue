@@ -29,7 +29,7 @@ const filtered = computed(() =>
       <h1>任务列表</h1>
       <p>查看执行状态、排队原因与历史记录。</p>
     </div>
-    <router-link class="primary" to="/tasks/new"
+    <router-link class="primary" to="/demo/tasks/new"
       ><Plus :size="16" />提交任务</router-link
     >
   </div>

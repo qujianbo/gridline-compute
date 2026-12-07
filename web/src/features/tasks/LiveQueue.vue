@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+const route = useRoute(),
+  router = useRouter(),
+  combined = route.path === "/ledger",
+  page = ref(0),
+  filter = ref("");
 const props = defineProps<{
   tenant: string;
   tenantName: string;
@@ -14,11 +20,20 @@ type Execution = {
   gpu_count: number;
   priority: number;
   reason: string;
+  created_at?: number;
+  queued_at?: number;
+  reserved_at?: number;
+  started_at?: number;
+  finished_at?: number;
+  cpu_m?: number;
+  memory_mib?: number;
+  exit_code?: number;
   result: number | null;
   executor?: string;
   job_name?: string;
   pod_name?: string;
   node_name?: string;
+  result_payload?: Record<string, unknown>;
   result_status?: string;
   result_error?: string;
   observed_at?: number;
@@ -48,13 +63,13 @@ const reads = new AbortController();
 const loaded = ref(false);
 const rows = ref<Execution[]>([]),
   history = ref<Execution[]>([]),
-  detail = ref(""),
+  detail = ref(String(route.params.id ?? "")),
   error = ref(""),
   busy = ref(false);
 const input = reactive({
   name: "",
   parameters: { n: 1000000, duration_seconds: 8, fail_first: false },
-  gpu_count: 1,
+  gpu_count: combined ? 1 : 0,
   cpu_m: 500,
   memory_mib: 512,
   priority: 1,
@@ -88,7 +103,9 @@ async function refresh() {
     id = detail.value;
   const n = logNumber.value;
   const [list, attempts, logs] = await Promise.all([
-    api("?limit=50"),
+    combined || route.path === "/tasks"
+      ? api("?limit=50&offset=" + 50 * page.value + "&state=" + filter.value)
+      : Promise.resolve([]),
     id ? api("/" + id) : Promise.resolve([]),
     id && n
       ? api("/" + id + "/attempts/" + n + "/logs")
@@ -101,6 +118,13 @@ async function refresh() {
     logView.value = logs;
   }
 }
+async function pollOnce() {
+  try {
+    await refresh();
+  } catch (e) {
+    if (alive) error.value = String(e);
+  }
+}
 async function poll() {
   try {
     await refresh();
@@ -110,7 +134,9 @@ async function poll() {
     if (alive) timer = setTimeout(poll, 2000);
   }
 }
-onMounted(poll);
+onMounted(() => {
+  if (route.path !== "/tasks/new") void poll();
+});
 onUnmounted(() => {
   alive = false;
   reads.abort();
@@ -134,6 +160,10 @@ async function send(row?: Execution) {
       const data = await api("", input, key);
       key = "";
       input.name = "";
+      if (!combined) {
+        if (alive) await router.push("/tasks/" + data.task_id);
+        return;
+      }
       detail.value = data.task_id;
       history.value = [];
       logNumber.value = 0;
@@ -147,6 +177,10 @@ async function send(row?: Execution) {
   }
 }
 async function show(id: string) {
+  if (!combined) {
+    await router.push("/tasks/" + id);
+    return;
+  }
   detail.value = id;
   logNumber.value = 0;
   logView.value = undefined;
@@ -159,7 +193,10 @@ async function show(id: string) {
 }
 </script>
 <template>
-  <section class="card form-panel">
+  <section
+    v-if="combined || route.path === '/tasks/new'"
+    class="card form-panel"
+  >
     <h2>提交在线任务</h2>
     <p class="hint">
       {{
@@ -169,6 +206,11 @@ async function show(id: string) {
       }}
     </p>
     <form @submit.prevent="send()">
+      <label
+        >计算模板<select aria-label="计算模板">
+          <option>CPU · 全一向量点积</option>
+        </select></label
+      >
       <label
         >任务名称<input v-model.trim="input.name" required maxlength="80"
       /></label>
@@ -226,8 +268,21 @@ async function show(id: string) {
     </form>
   </section>
   <p v-if="error" role="alert">{{ error }}</p>
-  <section class="card detail">
-    <h2>{{ tenantName }} · 最近 50 个任务</h2>
+  <section v-if="combined || route.path === '/tasks'" class="card detail">
+    <h2>{{ tenantName }} · 任务列表</h2>
+    <label
+      >状态筛选
+      <select
+        v-model="filter"
+        @change="
+          page = 0;
+          void pollOnce();
+        "
+      >
+        <option value="">全部状态</option>
+        <option v-for="(label, key) in names" :value="key">{{ label }}</option>
+      </select></label
+    >
     <div class="table-scroll">
       <table>
         <thead>
@@ -235,6 +290,8 @@ async function show(id: string) {
             <th>任务名称</th>
             <th>状态</th>
             <th>槽位</th>
+            <th>优先级</th>
+            <th>提交时间</th>
             <th>结果 / 原因</th>
             <th>操作</th>
           </tr>
@@ -248,6 +305,10 @@ async function show(id: string) {
             </td>
             <td>{{ names[r.state] || r.state }}</td>
             <td>{{ r.gpu_count }}</td>
+            <td>{{ ["低", "普通", "高"][r.priority] }}</td>
+            <td>
+              {{ r.created_at ? new Date(r.created_at).toLocaleString() : "—" }}
+            </td>
             <td>{{ r.result ?? (r.reason || "—") }}</td>
             <td>
               <button
@@ -264,7 +325,28 @@ async function show(id: string) {
       <p v-if="!loaded && !error" class="empty" role="status">
         正在加载{{ tenantName }}的任务…
       </p>
-      <p v-else-if="loaded && !rows.length" class="empty">当前租户尚无任务</p>
+      <p v-else-if="loaded && !rows.length" class="empty">
+        {{ filter || page ? "本页没有匹配的任务" : "当前租户尚无任务" }}
+      </p>
+    </div>
+    <div class="pager">
+      <button
+        :disabled="page === 0"
+        @click="
+          page--;
+          void pollOnce();
+        "
+      >
+        上一页</button
+      >第 {{ page + 1 }} 页<button
+        :disabled="rows.length < 50"
+        @click="
+          page++;
+          void pollOnce();
+        "
+      >
+        下一页
+      </button>
     </div>
   </section>
   <section v-if="history.length" class="card detail">
@@ -274,6 +356,40 @@ async function show(id: string) {
         第 {{ r.attempt_no }} 次 · {{ names[r.state] || r.state }} ·
         {{ r.result ?? (r.reason || "—") }}
       </p>
+      <p>
+        任务 ID {{ r.task_id }} · {{ r.cpu_m }} mCPU / {{ r.memory_mib }} MiB ·
+        {{ r.gpu_count === 0 ? "CPU" : "模拟 GPU · " + r.gpu_count + " 槽" }} ·
+        {{ ["低", "普通", "高"][r.priority] }}优先级
+      </p>
+      <p
+        v-for="(at, label) in {
+          提交: r.created_at,
+          入队: r.queued_at,
+          预留: r.reserved_at,
+          运行: r.started_at,
+          终态: r.finished_at,
+        }"
+      >
+        <template v-if="at"
+          >{{ label }} · {{ new Date(at).toLocaleString() }}</template
+        >
+      </p>
+      <details v-if="r.result_payload">
+        <summary>计算结果 JSON</summary>
+        <pre>{{ JSON.stringify(r.result_payload, null, 2) }}</pre>
+      </details>
+      <p v-if="r.exit_code != null">退出码 {{ r.exit_code }}</p>
+      <button
+        v-if="
+          !combined &&
+          r === history.at(-1) &&
+          ['Failed', 'Queued'].includes(r.state)
+        "
+        :disabled="busy"
+        @click="send(r)"
+      >
+        {{ r.state === "Failed" ? "重试" : "取消" }}
+      </button>
       <template v-if="r.executor === 'kubernetes'">
         <p>
           Job {{ r.job_name || "待确认" }} · Pod {{ r.pod_name || "待创建" }} ·

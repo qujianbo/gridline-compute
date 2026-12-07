@@ -22,10 +22,10 @@ defineProps<{ rows: Task[]; full?: boolean }>();
         <tr
           v-for="t in rows"
           :key="t.id"
-          @click="$router.push('/tasks/' + t.id)"
+          @click="$router.push('/demo/tasks/' + t.id)"
         >
           <td>
-            <router-link class="task-name" :to="'/tasks/' + t.id"
+            <router-link class="task-name" :to="'/demo/tasks/' + t.id"
               ><span class="task-icon"><Box :size="16" /></span
               ><span
                 >{{ t.name }}<small>{{ t.id }}</small></span

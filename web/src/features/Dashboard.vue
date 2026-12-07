@@ -61,7 +61,7 @@ const occupied = computed(() => used(tenantId.value)),
       <h1>工作台</h1>
       <p>查看{{ tenant.name }}的任务运行情况与资源使用情况。</p>
     </div>
-    <router-link class="primary" to="/tasks/new"
+    <router-link class="primary" to="/demo/tasks/new"
       ><Plus :size="17" />提交任务</router-link
     >
   </div>
@@ -129,7 +129,7 @@ const occupied = computed(() => used(tenantId.value)),
           <h2>槽位使用率</h2>
           <p>租户预分配的模拟 GPU</p>
         </div>
-        <router-link to="/resources" class="icon" aria-label="查看资源详情"
+        <router-link to="/demo/resources" class="icon" aria-label="查看资源详情"
           ><ArrowUpRight :size="17"
         /></router-link>
       </div>
@@ -156,7 +156,7 @@ const occupied = computed(() => used(tenantId.value)),
   <section class="card">
     <div class="section-head">
       <h2>最近任务</h2>
-      <router-link class="text-link" to="/tasks"
+      <router-link class="text-link" to="/demo/tasks"
         >查看全部 <ArrowRight :size="15"
       /></router-link>
     </div>

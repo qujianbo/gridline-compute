@@ -24,7 +24,7 @@ function retry() {
 }
 </script>
 <template>
-  <router-link class="back" to="/tasks"
+  <router-link class="back" to="/demo/tasks"
     ><ArrowLeft :size="15" />任务列表</router-link
   ><template v-if="task && attempt"
     ><div class="page-head">

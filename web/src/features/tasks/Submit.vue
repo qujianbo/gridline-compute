@@ -14,11 +14,11 @@ const router = useRouter(),
   });
 function save() {
   if (!form.name.trim()) return;
-  router.push("/tasks/" + submit({ ...form, name: form.name.trim() }));
+  router.push("/demo/tasks/" + submit({ ...form, name: form.name.trim() }));
 }
 </script>
 <template>
-  <router-link class="back" to="/tasks"
+  <router-link class="back" to="/demo/tasks"
     ><ArrowLeft :size="15" />任务列表</router-link
   >
   <div class="page-head">
@@ -76,7 +76,7 @@ function save() {
       当前可用 {{ available }} 槽。申请量超过可用额度时，任务将进入队列。
     </p>
     <div class="actions">
-      <router-link class="secondary" to="/tasks">取消</router-link
+      <router-link class="secondary" to="/demo/tasks">取消</router-link
       ><button class="primary">提交任务</button>
     </div>
   </form>
