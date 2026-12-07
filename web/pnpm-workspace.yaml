@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: true
+supportedArchitectures:
+  cpu: [current, arm64, x64]

@@ -1,0 +1,20 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gridline-baseline
+  labels: {task_id: baseline}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {task_id: baseline}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: dot
+          image: gridline-workload:dev
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 64Mi}

@@ -1,0 +1,367 @@
+openapi: 3.0.3
+info:
+  title: Gridline 额度与任务 API
+  version: 0.3.0
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      responses:
+        "200":
+          {
+            description: 已就绪,
+            content:
+              {
+                application/json:
+                  {
+                    schema:
+                      {
+                        type: object,
+                        required: [status],
+                        properties: { status: { type: string, enum: [ok] } },
+                      },
+                  },
+              },
+          }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/me:
+    get:
+      operationId: getIdentity
+      responses:
+        "200":
+          {
+            description: 当前账号,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: "#/components/schemas/User" } },
+              },
+          }
+        default: { $ref: "#/components/responses/Error" }
+  /api/cluster/resources:
+    get:
+      operationId: getLedger
+      description: 管理员查看全局模拟 GPU 账本
+      responses:
+        "200": { $ref: "#/components/responses/Snapshot" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/cluster/simulated-gpu-capacity:
+    put:
+      operationId: setCapacity
+      requestBody: { $ref: "#/components/requestBodies/Change" }
+      responses:
+        "200": { $ref: "#/components/responses/Snapshot" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/resources:
+    parameters: [{ $ref: "#/components/parameters/Tenant" }]
+    get:
+      operationId: getTenantResources
+      responses:
+        "200":
+          {
+            description: 本租户额度,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: "#/components/schemas/Tenant" } },
+              },
+          }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/allocation:
+    parameters: [{ $ref: "#/components/parameters/Tenant" }]
+    put:
+      operationId: setTenantAllocation
+      requestBody: { $ref: "#/components/requestBodies/Change" }
+      responses:
+        "200": { $ref: "#/components/responses/Snapshot" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/tasks:
+    parameters: [{ $ref: "#/components/parameters/Tenant" }]
+    get:
+      operationId: listTasks
+      parameters:
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
+          }
+        - {
+            name: offset,
+            in: query,
+            schema: { type: integer, minimum: 0, default: 0 },
+          }
+      responses:
+        "200": { $ref: "#/components/responses/Executions" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: submitTask
+      parameters:
+        - {
+            name: Idempotency-Key,
+            in: header,
+            required: true,
+            schema: { type: string, minLength: 1, maxLength: 128 },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: "#/components/schemas/Submission" } },
+          }
+      responses:
+        "200":
+          {
+            description: 新建或已有任务,
+            content:
+              {
+                application/json:
+                  {
+                    schema:
+                      {
+                        type: object,
+                        required: [task_id],
+                        properties: { task_id: { type: string } },
+                      },
+                  },
+              },
+          }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/tasks/{id}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Tenant" },
+        { $ref: "#/components/parameters/TaskId" },
+      ]
+    get:
+      operationId: getTaskAttempts
+      responses:
+        "200": { $ref: "#/components/responses/Executions" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/tasks/{id}/cancel:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Tenant" },
+        { $ref: "#/components/parameters/TaskId" },
+      ]
+    post:
+      operationId: cancelTask
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              {
+                schema:
+                  {
+                    type: object,
+                    required: [attempt_no],
+                    properties: { attempt_no: { type: integer, minimum: 1 } },
+                  },
+              },
+          }
+      responses:
+        "204": { description: 操作成功 }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/tasks/{id}/retry:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Tenant" },
+        { $ref: "#/components/parameters/TaskId" },
+      ]
+    post:
+      operationId: retryTask
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              {
+                schema:
+                  {
+                    type: object,
+                    required: [attempt_no],
+                    properties: { attempt_no: { type: integer, minimum: 1 } },
+                  },
+              },
+          }
+      responses:
+        "204": { description: 操作成功 }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/tasks/{id}/attempts/{number}/logs:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Tenant" },
+        { $ref: "#/components/parameters/TaskId" },
+        {
+          name: number,
+          in: path,
+          required: true,
+          schema: { type: integer, minimum: 1 },
+        },
+      ]
+    get:
+      operationId: getAttemptLogs
+      responses:
+        "200":
+          {
+            description: 最近观测的日志,
+            content:
+              {
+                application/json:
+                  {
+                    schema:
+                      {
+                        type: object,
+                        required: [text, reason, observed_at],
+                        properties:
+                          {
+                            text: { type: string },
+                            reason: { type: string },
+                            observed_at:
+                              { type: integer, format: int64, nullable: true },
+                          },
+                      },
+                  },
+              },
+          }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    TaskId: { name: id, in: path, required: true, schema: { type: string } }
+    Tenant: { name: tenant, in: path, required: true, schema: { type: string } }
+  requestBodies:
+    Change:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [target_slots, expected_version]
+            properties:
+              target_slots: { type: integer, format: int64, minimum: 0 }
+              expected_version: { type: integer, format: int64, minimum: 1 }
+  responses:
+    Executions:
+      description: 执行记录列表
+      content:
+        {
+          application/json:
+            {
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/Execution" },
+                },
+            },
+        }
+    Snapshot:
+      description: 同一读取快照
+      content:
+        {
+          application/json:
+            { schema: { $ref: "#/components/schemas/Snapshot" } },
+        }
+    Error:
+      description: 401 认证、403 管理权限、404 非成员、409 账本冲突、422 输入错误、503 暂不可用
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, request_id]
+            properties:
+              code: { type: string }
+              message: { type: string }
+              request_id: { type: string }
+              details:
+                {
+                  type: object,
+                  nullable: true,
+                  description: 写入冲突时包含当前 Snapshot,
+                }
+  schemas:
+    User:
+      type: object
+      required: [user_id, display_name, is_platform_admin, tenant_ids]
+      properties:
+        executor: { type: string, enum: [local, kubernetes] }
+        user_id: { type: string }
+        display_name: { type: string }
+        is_platform_admin: { type: boolean }
+        tenant_ids: { type: array, items: { type: string } }
+    Tenant:
+      type: object
+      required: [tenant_id, name, held_slots, target_slots, used_slots]
+      properties:
+        tenant_id: { type: string }
+        name: { type: string }
+        held_slots: { type: integer, format: int64 }
+        target_slots: { type: integer, format: int64 }
+        used_slots: { type: integer, format: int64 }
+    Snapshot:
+      type: object
+      required: [version, total_slots, unallocated_slots, tenants]
+      properties:
+        version: { type: integer, format: int64 }
+        total_slots: { type: integer, format: int64 }
+        unallocated_slots: { type: integer, format: int64 }
+        tenants: { type: array, items: { $ref: "#/components/schemas/Tenant" } }
+
+    Submission:
+      type: object
+      required: [name, parameters, cpu_m, memory_mib]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        gpu_count: { type: integer, minimum: 0, default: 0 }
+        cpu_m: { type: integer, minimum: 1 }
+        memory_mib: { type: integer, minimum: 1 }
+        priority: { type: integer, minimum: 0, maximum: 2, default: 0 }
+        parameters:
+          type: object
+          required: [n]
+          properties:
+            n: { type: integer, minimum: 1, maximum: 10000000 }
+            duration_seconds:
+              { type: integer, minimum: 0, maximum: 3600, default: 0 }
+            fail_first: { type: boolean, default: false }
+    Execution:
+      type: object
+      required:
+        [task_id, name, attempt_no, state, gpu_count, priority, reason, result]
+      properties:
+        executor: { type: string, enum: [local, kubernetes] }
+        job_name: { type: string }
+        pod_name: { type: string }
+        node_name: { type: string }
+        result_status: { type: string }
+        result_error: { type: string }
+        observed_at: { type: integer, format: int64 }
+        task_id: { type: string }
+        name: { type: string }
+        attempt_no: { type: integer }
+        state:
+          {
+            type: string,
+            enum:
+              [
+                Queued,
+                Dispatching,
+                Pending,
+                Running,
+                Succeeded,
+                Failed,
+                Cancelled,
+              ],
+          }
+        gpu_count: { type: integer }
+        priority: { type: integer }
+        reason: { type: string }
+        result: { type: integer, nullable: true }
