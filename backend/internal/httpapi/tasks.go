@@ -57,7 +57,7 @@ func (s server) tasks(w http.ResponseWriter, r *http.Request, u ledger.User) {
 		problem(w, 422, "INVALID_INPUT", "分页参数无效", nil)
 		return
 	}
-	rows, err := s.store.Executions(r.Context(), r.PathValue("tenant"), r.PathValue("id"), limit, offset)
+	rows, err := s.store.Executions(r.Context(), r.PathValue("tenant"), r.PathValue("id"), limit, offset, r.URL.Query().Get("state"))
 	if err != nil {
 		taskError(w, err)
 		return

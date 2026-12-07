@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	batchclient "k8s.io/client-go/kubernetes/typed/batch/v1"
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
@@ -23,9 +24,10 @@ import (
 )
 
 type Runner struct {
-	batch batchclient.BatchV1Interface
-	core  coreclient.CoreV1Interface
-	image string
+	nodeSelector map[string]string
+	batch        batchclient.BatchV1Interface
+	core         coreclient.CoreV1Interface
+	image        string
 }
 
 func New(configPath, image string) (*Runner, error) {
@@ -51,7 +53,7 @@ func New(configPath, image string) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Runner{b, c, image}, nil
+	return &Runner{batch: b, core: c, image: image}, nil
 }
 func manifest(j ledger.ClusterJob, image string) *batch.Job {
 	labels := map[string]string{"task_id": j.Task, "tenant_id": j.Tenant, "attempt": strconv.Itoa(j.Number)}
@@ -120,7 +122,9 @@ func (r *Runner) reconcile(ctx context.Context, s *ledger.Store, j ledger.Cluste
 		if j.UID != "" {
 			return r.missing(ctx, s, j)
 		}
-		job, err = jobs.Create(ctx, manifest(j, r.image), meta.CreateOptions{})
+		spec := manifest(j, r.image)
+		spec.Spec.Template.Spec.NodeSelector = r.nodeSelector
+		job, err = jobs.Create(ctx, spec, meta.CreateOptions{})
 		if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
 			return s.Observe(ctx, j, ledger.Observation{State: "Failed", Collection: "skipped", Reason: "创建 Job 被拒绝：" + err.Error()}, time.Now())
 		}
@@ -168,7 +172,13 @@ func (r *Runner) reconcile(ctx context.Context, s *ledger.Store, j ledger.Cluste
 			if w := c.State.Waiting; w != nil {
 				o.Reason = w.Reason + ": " + w.Message
 			}
+			if running := c.State.Running; running != nil && !running.StartedAt.IsZero() {
+				o.StartTime = &running.StartedAt.Time
+			}
 			if term := c.State.Terminated; term != nil {
+				if !term.StartedAt.IsZero() {
+					o.StartTime = &term.StartedAt.Time
+				}
 				o.Exit = &term.ExitCode
 			}
 		}
@@ -249,4 +259,41 @@ func (r *Runner) missing(ctx context.Context, s *ledger.Store, j ledger.ClusterJ
 		}
 	}
 	return s.Observe(ctx, j, ledger.Observation{UID: j.UID, State: "Failed", Collection: "skipped", Reason: "JobMissing"}, time.Now())
+}
+
+type Node struct {
+	Name   string `json:"name"`
+	Ready  bool   `json:"ready"`
+	CPU    int64  `json:"cpu_m"`
+	Memory int64  `json:"memory_mib"`
+}
+
+func (r *Runner) Nodes(ctx context.Context) ([]Node, error) {
+	list, err := r.core.Nodes().List(ctx, meta.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := []Node{}
+	for _, n := range list.Items {
+		x := Node{Name: n.Name, CPU: n.Status.Allocatable.Cpu().MilliValue(), Memory: n.Status.Allocatable.Memory().Value() / (1024 * 1024)}
+		for _, c := range n.Status.Conditions {
+			if c.Type == core.NodeReady {
+				x.Ready = c.Status == core.ConditionTrue
+			}
+		}
+		out = append(out, x)
+	}
+	return out, nil
+}
+
+func (r *Runner) SetNodeSelector(selector string) error {
+	if selector == "" {
+		return nil
+	}
+	k, v, ok := strings.Cut(selector, "=")
+	if !ok || len(validation.IsQualifiedName(k)) > 0 || len(validation.IsValidLabelValue(v)) > 0 {
+		return errors.New("expected a Kubernetes label key=value")
+	}
+	r.nodeSelector = map[string]string{k: v}
+	return nil
 }

@@ -122,7 +122,7 @@ func TestReconciliation(t *testing.T) {
 			ok(err)
 			k, err := coreclient.NewForConfig(cfg)
 			ok(err)
-			runner := Runner{b, k, "test/dot:1"}
+			runner := Runner{batch: b, core: k, image: "test/dot:1"}
 			reconcile := func() error {
 				jobs, e := s.ClusterActive(ctx)
 				if e != nil {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Gridline 额度与任务 API
-  version: 0.3.0
+  version: 0.4.0
 security:
   - bearer: []
 paths:
@@ -27,6 +27,58 @@ paths:
               },
           }
         "503": { $ref: "#/components/responses/Error" }
+  /metrics:
+    get:
+      operationId: getMetrics
+      description: 管理员读取 Prometheus 文本指标
+      responses:
+        "200":
+          description: 全局任务与槽位统计
+          content:
+            text/plain:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /api/cluster/nodes:
+    get:
+      operationId: listNodes
+      responses:
+        "200":
+          description: 管理员读取节点可分配资源。本机模式返回空节点列表。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, observed_at, nodes]
+                properties:
+                  source: { type: string, enum: [local, kubernetes] }
+                  observed_at: { type: integer, format: int64 }
+                  nodes:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, ready, cpu_m, memory_mib]
+                      properties:
+                        name: { type: string }
+                        ready: { type: boolean }
+                        cpu_m: { type: integer, format: int64 }
+                        memory_mib: { type: integer, format: int64 }
+        default: { $ref: "#/components/responses/Error" }
+  /api/tenants/{tenant}/overview:
+    parameters: [{ $ref: "#/components/parameters/Tenant" }]
+    get:
+      operationId: getTenantOverview
+      responses:
+        "200":
+          description: 各任务最近一次执行的状态计数和近七个 UTC 日期的提交量。缺失键表示零。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [states, days_utc]
+                properties:
+                  states: { type: object, additionalProperties: { type: integer } }
+                  days_utc: { type: object, additionalProperties: { type: integer } }
+        default: { $ref: "#/components/responses/Error" }
   /api/me:
     get:
       operationId: getIdentity
@@ -85,6 +137,9 @@ paths:
     get:
       operationId: listTasks
       parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [Queued, Dispatching, Pending, Running, Succeeded, Failed, Cancelled] }
         - {
             name: limit,
             in: query,
@@ -337,12 +392,21 @@ components:
       required:
         [task_id, name, attempt_no, state, gpu_count, priority, reason, result]
       properties:
+        created_at: { type: integer, format: int64 }
+        queued_at: { type: integer, format: int64 }
+        reserved_at: { type: integer, format: int64, nullable: true }
+        started_at: { type: integer, format: int64, nullable: true }
+        finished_at: { type: integer, format: int64, nullable: true }
+        cpu_m: { type: integer, format: int64 }
+        memory_mib: { type: integer, format: int64 }
+        exit_code: { type: integer, format: int64, nullable: true }
         executor: { type: string, enum: [local, kubernetes] }
         job_name: { type: string }
         pod_name: { type: string }
         node_name: { type: string }
         result_status: { type: string }
         result_error: { type: string }
+        result_payload: { type: object, additionalProperties: true, description: 本次采集的点积结果 }
         observed_at: { type: integer, format: int64 }
         task_id: { type: string }
         name: { type: string }

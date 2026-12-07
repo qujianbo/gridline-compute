@@ -46,6 +46,14 @@ func TestLedgerIsolationAndContention(t *testing.T) {
 	check(request("GET", "/api/tenants/alpha/resources", member, ""), 200)
 	check(request("GET", "/api/tenants/beta/resources", member, ""), 404)
 	check(request("GET", "/api/cluster/resources", member, ""), 403)
+	check(request("GET", "/api/cluster/nodes", member, ""), 403)
+	check(request("GET", "/api/cluster/nodes", admin, ""), 200)
+	check(request("GET", "/metrics", member, ""), 403)
+	metrics := request("GET", "/metrics", admin, "")
+	check(metrics, 200)
+	if !strings.Contains(metrics.Body.String(), "gridline_capacity_slots 1") {
+		t.Fatal(metrics.Body)
+	}
 	change := func(id string, version, slots int, token string) *httptest.ResponseRecorder {
 		return request("PUT", "/api/tenants/"+id+"/allocation", token, fmt.Sprintf(`{"expected_version":%d,"target_slots":%d}`, version, slots))
 	}
@@ -157,6 +165,14 @@ func TestTaskRoutesScopeAndIdempotency(t *testing.T) {
 	call("POST", "beta/tasks/"+id+"/cancel", admin, `{"attempt_no":1}`, 204)
 	call("POST", "beta/tasks/"+id+"/retry", admin, `{"attempt_no":1}`, 409)
 	call("GET", "alpha/tasks?limit=101", member, "", 422)
+	call("GET", "beta/overview", member, "", 404)
+	var overview ledger.Overview
+	if err := json.Unmarshal([]byte(call("GET", "alpha/overview", member, "", 200)), &overview); err != nil || len(overview.States) != 1 || len(overview.Days) != 1 {
+		t.Fatal(overview, err)
+	}
+	if filtered := call("GET", "alpha/tasks?state=Running", member, "", 200); strings.TrimSpace(filtered) != "[]" {
+		t.Fatal(filtered)
+	}
 }
 
 func TestAttemptLogsTenantScope(t *testing.T) {

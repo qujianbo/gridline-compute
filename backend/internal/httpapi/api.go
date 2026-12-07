@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"gridline/platform/internal/kube"
 	"gridline/platform/internal/ledger"
 	"io"
 	"log/slog"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 type server struct {
@@ -78,6 +81,9 @@ func New(store *ledger.Store) http.Handler {
 	return WithScheduler(store, nil, "local")
 }
 func WithScheduler(store *ledger.Store, wake chan<- struct{}, mode string) http.Handler {
+	return WithNodes(store, wake, mode, nil)
+}
+func WithNodes(store *ledger.Store, wake chan<- struct{}, mode string, nodes func(context.Context) ([]kube.Node, error)) http.Handler {
 	s := server{store, wake}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +94,35 @@ func WithScheduler(store *ledger.Store, wake chan<- struct{}, mode string) http.
 		}
 		respond(w, 200, map[string]string{"status": "ok"})
 	})
+	m.HandleFunc("GET /metrics", s.secured(true, func(w http.ResponseWriter, r *http.Request, u ledger.User) {
+		text, err := store.Metrics(r.Context())
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		w.Write([]byte(text))
+	}))
+	m.HandleFunc("GET /api/tenants/{tenant}/overview", s.secured(false, func(w http.ResponseWriter, r *http.Request, u ledger.User) {
+		v, err := store.Overview(r.Context(), r.PathValue("tenant"))
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		respond(w, 200, v)
+	}))
+	m.HandleFunc("GET /api/cluster/nodes", s.secured(true, func(w http.ResponseWriter, r *http.Request, u ledger.User) {
+		list := []kube.Node{}
+		if nodes != nil {
+			var err error
+			list, err = nodes(r.Context())
+			if err != nil {
+				problem(w, 503, "CLUSTER_UNAVAILABLE", "无法读取集群节点", nil)
+				return
+			}
+		}
+		respond(w, 200, map[string]any{"source": mode, "observed_at": time.Now().UnixMilli(), "nodes": list})
+	}))
 	m.HandleFunc("GET /api/me", s.secured(false, func(w http.ResponseWriter, r *http.Request, u ledger.User) { u.Executor = mode; respond(w, 200, u) }))
 	m.HandleFunc("GET /api/cluster/resources", s.secured(true, s.resources))
 	m.HandleFunc("GET /api/tenants/{tenant}/resources", s.secured(false, s.resources))

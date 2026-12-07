@@ -40,6 +40,7 @@ type Observation struct {
 	State, UID, Pod, Node, Reason, Collection, ResultError string
 	Logs                                                   *string
 	LogError                                               string
+	StartTime                                              *time.Time
 	Exit                                                   *int32
 	Result                                                 json.RawMessage
 }
@@ -55,7 +56,9 @@ func (s *Store) Observe(ctx context.Context, j ClusterJob, o Observation, now ti
 	if terminal {
 		end = now.UnixMilli()
 	}
-	if o.State == "Running" {
+	if o.StartTime != nil {
+		started = o.StartTime.UnixMilli()
+	} else if o.State == "Running" {
 		started = now.UnixMilli()
 	}
 	if len(o.Result) > 0 {

@@ -31,6 +31,16 @@ var ErrIdempotency = errors.New("IDEMPOTENCY_CONFLICT")
 var ErrState = errors.New("STATE_CONFLICT")
 
 type Execution struct {
+	Payload  json.RawMessage `json:"result_payload,omitempty"`
+	Created  int64           `json:"created_at"`
+	Queued   int64           `json:"queued_at"`
+	Reserved *int64          `json:"reserved_at"`
+	Started  *int64          `json:"started_at"`
+	Finished *int64          `json:"finished_at"`
+	CPU      int             `json:"cpu_m"`
+	Memory   int             `json:"memory_mib"`
+	ExitCode *int            `json:"exit_code"`
+
 	Executor        string `json:"executor"`
 	Job             string `json:"job_name,omitempty"`
 	Pod             string `json:"pod_name,omitempty"`
@@ -93,14 +103,18 @@ func enqueue(ctx context.Context, tx *sql.Tx, id, tenant string, n int, at int64
 }
 
 // For the list return the latest attempt; for detail return all attempts in order.
-func (s *Store) Executions(ctx context.Context, tenant, id string, limit, offset int) ([]Execution, error) {
-	query := `SELECT t.task_id,t.name,a.attempt_no,a.state,t.gpu_count,t.priority,COALESCE(a.reason,''),json_extract(a.result_json,'$.result'),a.executor,CASE WHEN a.job_uid IS NOT NULL THEN a.job_name ELSE '' END,COALESCE(a.pod_name,''),COALESCE(a.node_name,''),a.observed_at,a.result_status,COALESCE(a.result_error,'')
+func (s *Store) Executions(ctx context.Context, tenant, id string, limit, offset int, filters ...string) ([]Execution, error) {
+	query := `SELECT t.task_id,t.name,a.attempt_no,a.state,t.gpu_count,t.priority,COALESCE(a.reason,''),json_extract(a.result_json,'$.result'),a.executor,CASE WHEN a.job_uid IS NOT NULL THEN a.job_name ELSE '' END,COALESCE(a.pod_name,''),COALESCE(a.node_name,''),a.observed_at,a.result_status,COALESCE(a.result_error,''),t.created_at,a.queued_at,a.reserved_at,a.started_at,a.finished_at,t.cpu_m,t.memory_mib,a.exit_code,a.result_json
  FROM tasks t JOIN attempts a USING(task_id) WHERE t.tenant_id=?`
 	args := []any{tenant}
 	if id != "" {
 		query += " AND t.task_id=? ORDER BY a.attempt_no"
 		args = append(args, id)
 	} else {
+		if len(filters) > 0 && filters[0] != "" {
+			query += " AND a.state=?"
+			args = append(args, filters[0])
+		}
 		query += ` AND a.attempt_no=(SELECT max(x.attempt_no) FROM attempts x WHERE x.task_id=t.task_id)
  ORDER BY t.created_at DESC,t.task_id LIMIT ? OFFSET ?`
 		args = append(args, limit, offset)
@@ -113,8 +127,12 @@ func (s *Store) Executions(ctx context.Context, tenant, id string, limit, offset
 	items := []Execution{}
 	for rows.Next() {
 		var e Execution
-		if err = rows.Scan(&e.ID, &e.Name, &e.Number, &e.State, &e.Slots, &e.Priority, &e.Reason, &e.Result, &e.Executor, &e.Job, &e.Pod, &e.Node, &e.Observed, &e.Collection, &e.CollectionError); err != nil {
+		var payload sql.NullString
+		if err = rows.Scan(&e.ID, &e.Name, &e.Number, &e.State, &e.Slots, &e.Priority, &e.Reason, &e.Result, &e.Executor, &e.Job, &e.Pod, &e.Node, &e.Observed, &e.Collection, &e.CollectionError, &e.Created, &e.Queued, &e.Reserved, &e.Started, &e.Finished, &e.CPU, &e.Memory, &e.ExitCode, &payload); err != nil {
 			return nil, err
+		}
+		if payload.Valid {
+			e.Payload = json.RawMessage(payload.String)
 		}
 		items = append(items, e)
 	}
